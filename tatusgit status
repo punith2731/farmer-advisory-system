@@ -1,0 +1,6 @@
+* [32mmain                                      [m bb22b22 [behind 1] Initial commit
+  [31mremotes/origin/HEAD                       [m -> origin/main
+  [31mremotes/origin/fix/app-errors-and-frontend[m 228464e fix: resolve all errors and wire up React frontend
+  [31mremotes/origin/main                       [m 8fb4417 Enhance chatbot UI with beginner workflow and fix PDF artifacts
+  [31mremotes/origin/master                     [m 751b715 Revamp UI and homepage experience
+  [31mremotes/origin/vector-store               [m 716280d Add files via upload
