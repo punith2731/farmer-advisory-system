@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -50,6 +51,12 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    @Scheduled(fixedDelayString = "${rate-limit.cleanup-ms:300000}")
+    void removeExpiredWindows() {
+        long cutoff = System.currentTimeMillis() - Duration.ofMinutes(15).toMillis();
+        windows.entrySet().removeIf(entry -> entry.getValue().startedAt() < cutoff);
     }
 
     private Rule ruleFor(String path) {

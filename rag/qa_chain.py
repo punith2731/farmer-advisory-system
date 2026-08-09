@@ -312,21 +312,39 @@ def _retrieval_only_fallback_answer(docs, query=""):
     answer = " ".join(selected_sentences)
     return _clean_answer_text(answer)
 
+def _unique_pdf_pages(ranked_docs):
+    """Keep one best chunk for each PDF page so citations remain unambiguous."""
+    unique = []
+    seen = set()
+    for doc, chunk in ranked_docs:
+        metadata = getattr(doc, "metadata", {}) or {}
+        source = str(metadata.get("source", "Uploaded PDF")).replace("\\", "/").split("/")[-1]
+        key = (source, str(metadata.get("page", "")))
+        if key not in seen:
+            seen.add(key)
+            unique.append((doc, chunk))
+    return unique
+
+
 def _append_pdf_sources(answer, ranked_docs):
     """Attach transparent PDF/page references to every delivered answer."""
     sources = []
     seen = set()
-    for index, (doc, _) in enumerate(ranked_docs, start=1):
+    for doc, _ in ranked_docs:
         metadata = getattr(doc, "metadata", {}) or {}
         source = str(metadata.get("source", "Uploaded PDF")).replace("\\", "/").split("/")[-1]
         page = metadata.get("page")
-        label = f"[Source {index}] {source}" + (f", page {page}" if page else "")
-        if label not in seen:
-            seen.add(label)
-            sources.append(label)
+        # Deduplicate by document/page before numbering. Numbering the key first
+        # would make repeated chunks from the same PDF page appear as new sources.
+        source_key = (source, str(page or ""))
+        if source_key not in seen:
+            seen.add(source_key)
+            sources.append(source_key)
     if not sources:
         return answer
-    return f"{answer}\n\nSources from uploaded PDFs:\n" + "\n".join(f"• {source}" for source in sources)
+    formatted = [f"[Source {index}] {source}" + (f", page {page}" if page else "")
+                 for index, (source, page) in enumerate(sources, start=1)]
+    return f"{answer}\n\nSources from uploaded PDFs:\n" + "\n".join(f"• {source}" for source in formatted)
 
 
 def ask(query, response_language="English"):
@@ -339,7 +357,7 @@ def ask(query, response_language="English"):
         # single source of truth, whether or not an optional LLM key is present.
         retriever = get_retriever()
         docs = _retrieve_documents(query, retriever)
-        ranked_docs = _rank_documents_for_query(query, docs)
+        ranked_docs = _unique_pdf_pages(_rank_documents_for_query(query, docs))
         if not ranked_docs:
             return "I could not find this information in the uploaded PDFs."
 

@@ -21,6 +21,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /** EmailJS-delivered one-time-password login. OTP records are stored as hashes. */
@@ -70,14 +71,19 @@ public class OtpService {
         if (record.getAttemptsLeft() <= 0) {
             throw new IllegalArgumentException("Too many incorrect attempts. Please request a new verification code.");
         }
-        if (!MessageDigest.isEqual(record.getOtp().getBytes(), hash(email, request.getOtp()).getBytes())) {
+        if (!MessageDigest.isEqual(record.getOtp().getBytes(StandardCharsets.UTF_8), hash(email, request.getOtp()).getBytes(StandardCharsets.UTF_8))) {
             record.setAttemptsLeft(record.getAttemptsLeft() - 1);
             otpRepository.save(record);
             throw new IllegalArgumentException("Invalid verification code. Please try again.");
         }
         record.setUsed(true);
         otpRepository.save(record);
-        return userRepository.existsByUsername(email) ? loginExistingFarmer(email) : registerNewFarmer(request, email);
+        // Existing password/mobile accounts may already have this email as their
+        // farmer profile identity. Reuse that user rather than creating a duplicate.
+        return userRepository.findByUsername(email)
+                .or(() -> userRepository.findByFarmerEmail(email))
+                .map(this::responseFor)
+                .orElseGet(() -> registerNewFarmer(request, email));
     }
 
     private AuthResponse registerNewFarmer(OtpVerifyRequest request, String email) {
@@ -109,13 +115,17 @@ public class OtpService {
         return responseFor(user, user.getFarmer());
     }
 
+    private AuthResponse responseFor(User user) {
+        return responseFor(user, user.getFarmer());
+    }
+
     private AuthResponse responseFor(User user, Farmer farmer) {
         UserDetails details = userDetailsService.loadUserByUsername(user.getUsername());
         return new AuthResponse(jwtUtils.generateToken(details), farmer.getId(), farmer.getName(), farmer.getMobile(), farmer.getPreferredLanguage(), user.getRole().name());
     }
 
     private String hash(String email, String code) {
-        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((email + "::" + code).getBytes())); }
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((email + "::" + code).getBytes(StandardCharsets.UTF_8))); }
         catch (Exception exception) { throw new IllegalStateException("Could not secure verification code", exception); }
     }
 }

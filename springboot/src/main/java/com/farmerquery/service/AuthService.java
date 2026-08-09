@@ -49,12 +49,16 @@ public class AuthService {
         if (userRepository.existsByUsername(request.getMobile())) {
             throw new IllegalArgumentException("Mobile number already registered");
         }
+        if (request.getEmail() != null && !request.getEmail().isBlank()
+                && farmerRepository.findByEmail(request.getEmail().trim().toLowerCase()).isPresent()) {
+            throw new IllegalArgumentException("Email address already registered");
+        }
 
         Farmer farmer = new Farmer();
         farmer.setName(request.getName());
         farmer.setVillage(request.getVillage());
         farmer.setMobile(request.getMobile());
-        farmer.setEmail(request.getEmail());
+        farmer.setEmail(request.getEmail() == null ? null : request.getEmail().trim().toLowerCase());
         farmer.setState(request.getState());
         farmer.setDistrict(request.getDistrict());
         farmer.setPreferredLanguage(request.getPreferredLanguage() != null
