@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from typing import List, Optional
 from functools import lru_cache
 from pathlib import Path
+import os
 from rag.qa_chain import ask, generate_follow_up_questions
 from price_forecasting import CropPriceForecastingEngine
 import logging
@@ -22,10 +23,13 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Add CORS middleware BEFORE creating routes
+# Python API is normally internal; restrict direct browser access when exposed.
+allowed_origins = [origin.strip() for origin in os.getenv(
+    "ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173"
+).split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:5173", "*"],
+    allow_origins=allowed_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
