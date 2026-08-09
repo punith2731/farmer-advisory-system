@@ -6,7 +6,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
+from functools import lru_cache
+from pathlib import Path
 from rag.qa_chain import ask, generate_follow_up_questions
+from price_forecasting import CropPriceForecastingEngine
 import logging
 
 # Configure logging
@@ -67,6 +70,22 @@ class PriceResponse(BaseModel):
     price_change_percent: float
     expected_revenue: float
     recommendation: str
+    forecast_days: int
+    confidence: float
+    lower_price: float
+    upper_price: float
+    data_source: str
+
+
+PRICE_DATASET = Path(__file__).resolve().parent / "data" / "mandi_prices_daily_2015_2025.csv"
+
+
+@lru_cache(maxsize=1)
+def get_price_engine() -> CropPriceForecastingEngine:
+    """Load and preprocess the historical mandi-price dataset only once."""
+    engine = CropPriceForecastingEngine(PRICE_DATASET)
+    engine.load_and_preprocess()
+    return engine
 
 # Endpoints
 @app.get("/api/health")
@@ -136,25 +155,47 @@ async def prices_endpoint(request: PriceRequest):
     Price prediction endpoint
     """
     try:
-        logger.info(f"Processing price prediction request for {request.crop}")
-        
-        # TODO: Integrate with actual price forecasting service
-        # This is a placeholder response
-        predicted_price = request.current_price * 1.08  # 8% increase
-        expected_revenue = predicted_price * request.quantity
-        
+        if request.days not in (7, 14, 30):
+            raise HTTPException(status_code=400, detail="Forecast days must be 7, 14, or 30.")
+        if request.current_price <= 0 or request.quantity <= 0:
+            raise HTTPException(status_code=400, detail="Current price and quantity must be greater than zero.")
+
+        logger.info("Forecasting %s at %s for %s days", request.crop, request.mandi, request.days)
+        result = get_price_engine().forecast_crop_mandi(request.crop, request.mandi)
+        predicted_price = float(result.forecast[request.days])
+        lower_price = float(result.lower_ci[request.days])
+        upper_price = float(result.upper_ci[request.days])
+        price_change = ((predicted_price - request.current_price) / request.current_price) * 100
+
+        if price_change >= 3:
+            recommendation = "Forecast is higher than your entered current price. Consider holding only if storage costs and crop quality permit."
+        elif price_change <= -3:
+            recommendation = "Forecast is lower than your entered current price. Consider selling earlier after checking local demand and storage costs."
+        else:
+            recommendation = "Forecast is close to your entered current price. Compare local demand, transport, and storage costs before selling."
+
         return PriceResponse(
-            crop=request.crop,
-            location=request.location,
-            current_price=request.current_price,
-            predicted_price=predicted_price,
-            price_change_percent=8.2,
-            expected_revenue=expected_revenue,
-            recommendation="Good time to hold and wait for price increase"
+            crop=result.crop,
+            location=request.location or result.mandi,
+            current_price=round(float(request.current_price), 2),
+            predicted_price=round(predicted_price, 2),
+            price_change_percent=round(price_change, 2),
+            expected_revenue=round(predicted_price * request.quantity, 2),
+            recommendation=recommendation,
+            forecast_days=request.days,
+            confidence=round(float(result.confidence), 1),
+            lower_price=round(lower_price, 2),
+            upper_price=round(upper_price, 2),
+            data_source="Historical mandi price dataset (2015–2025)",
         )
+    except HTTPException:
+        raise
+    except ValueError as e:
+        # Unsupported crop/mandi combinations and insufficient history are user-fixable.
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error(f"Price prediction error: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Price prediction error")
+        raise HTTPException(status_code=500, detail="Unable to generate a price forecast right now.")
 
 # Error handlers
 @app.exception_handler(HTTPException)
