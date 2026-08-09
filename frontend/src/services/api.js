@@ -23,9 +23,9 @@ async function request(path, options = {}) {
 }
 
 export const otpAPI = {
-  send:   (mobile)          => request('/auth/otp/send',   { method: 'POST', body: JSON.stringify({ mobile }) }),
-  verify: (mobile, otp, name, village, preferredLanguage) =>
-    request('/auth/otp/verify', { method: 'POST', body: JSON.stringify({ mobile, otp, name, village, preferredLanguage }) }),
+  send:   (email) => request('/auth/otp/send', { method: 'POST', body: JSON.stringify({ email }) }),
+  verify: (email, otp, name, village, mobile, preferredLanguage) =>
+    request('/auth/otp/verify', { method: 'POST', body: JSON.stringify({ email, otp, name, village, mobile, preferredLanguage }) }),
 }
 
 export const authAPI = {

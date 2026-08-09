@@ -1,19 +1,28 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:opsz,wght@5..1200,600;5..1200,700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
+@layer base {
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'DM Sans', Inter, system-ui, sans-serif; background: #f4f8f3; color: #183b2b; }
+  button, input, select { font: inherit; }
 }
 
-body {
-  font-family: 'Inter', system-ui, sans-serif;
-  background-color: #f0fdf4;
-  color: #1a1a1a;
+@layer components {
+  .font-display { font-family: 'Playfair Display', Georgia, serif; }
+  .form-input { width: 100%; border: 1px solid #d9e4d7; border-radius: 0.9rem; background: #fbfcf9; padding: 0.85rem 1rem; color: #183b2b; outline: none; transition: border-color 150ms, box-shadow 150ms; }
+  .form-input::placeholder { color: #aab8aa; }
+  .form-input:focus { border-color: #047857; box-shadow: 0 0 0 4px rgba(4, 120, 87, .1); }
 }
 
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: #f1f1f1; }
-::-webkit-scrollbar-thumb { background: #16a34a; border-radius: 3px; }
+.login-grid {
+  background-image: linear-gradient(rgba(34, 103, 68, .08) 1px, transparent 1px), linear-gradient(90deg, rgba(34, 103, 68, .08) 1px, transparent 1px);
+  background-size: 38px 38px;
+  mask-image: linear-gradient(to bottom, black, transparent 80%);
+}
+
+::-webkit-scrollbar { width: 7px; }
+::-webkit-scrollbar-track { background: #f1f5f0; }
+::-webkit-scrollbar-thumb { background: #5b9a72; border-radius: 999px; }

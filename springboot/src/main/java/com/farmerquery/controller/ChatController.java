@@ -34,15 +34,15 @@ public class ChatController {
     public ResponseEntity<ChatResponse> chat(
             @Valid @RequestBody ChatRequest request,
             @AuthenticationPrincipal UserDetails userDetails) {
-        String mobile = userDetails.getUsername();
-        ChatResponse response = pythonProxyService.chat(request, mobile);
+        String email = userDetails.getUsername();
+        ChatResponse response = pythonProxyService.chat(request, email);
         return ResponseEntity.ok(response);
     }
 
     @GetMapping("/history")
     public ResponseEntity<List<ChatHistory>> getChatHistory(@AuthenticationPrincipal UserDetails userDetails) {
-        String mobile = userDetails.getUsername();
-        return farmerRepository.findByMobile(mobile)
+        String email = userDetails.getUsername();
+        return farmerRepository.findByEmail(email)
                 .map(farmer -> ResponseEntity.ok(
                         chatHistoryRepository.findTop20ByFarmerIdOrderByAskedAtDesc(farmer.getId())))
                 .orElse(ResponseEntity.ok(List.of()));
