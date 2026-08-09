@@ -27,8 +27,8 @@ public class FarmerController {
 
     @GetMapping("/me")
     public ResponseEntity<FarmerProfileDto> getMyProfile(@AuthenticationPrincipal UserDetails userDetails) {
-        String mobile = userDetails.getUsername();
-        return farmerRepository.findByMobile(mobile)
+        String accountIdentifier = userDetails.getUsername();
+        return farmerRepository.findByEmailOrMobile(accountIdentifier, accountIdentifier)
                 .map(f -> ResponseEntity.ok(farmerService.getProfile(f.getId())))
                 .orElse(ResponseEntity.notFound().build());
     }
@@ -37,8 +37,8 @@ public class FarmerController {
     public ResponseEntity<FarmerProfileDto> updateMyProfile(
             @RequestBody FarmerProfileDto dto,
             @AuthenticationPrincipal UserDetails userDetails) {
-        String mobile = userDetails.getUsername();
-        return farmerRepository.findByMobile(mobile)
+        String accountIdentifier = userDetails.getUsername();
+        return farmerRepository.findByEmailOrMobile(accountIdentifier, accountIdentifier)
                 .map(f -> ResponseEntity.ok(farmerService.updateProfile(f.getId(), dto)))
                 .orElse(ResponseEntity.notFound().build());
     }

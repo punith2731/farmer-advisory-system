@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { priceAPI } from '../services/api'
 
-const CROPS   = ['Wheat', 'Rice', 'Maize', 'Cotton', 'Soybean', 'Tomato', 'Onion', 'Potato', 'Groundnut', 'Sugarcane']
-const MANDIS  = ['Delhi', 'Mumbai', 'Bangalore', 'Chennai', 'Hyderabad', 'Kolkata', 'Pune', 'Ahmedabad', 'Jaipur', 'Lucknow']
+const CROPS = ['Wheat', 'Rice', 'Maize', 'Cotton', 'Soybean', 'Tomato', 'Onion', 'Potato', 'Groundnut', 'Sugarcane', 'Brinjal', 'Bajra', 'Mustard', 'Moong Dal', 'Tur Dal']
+const MANDIS = ['Delhi', 'Ahmedabad', 'Bhopal', 'Chikmagalur', 'Guwahati', 'Hyderabad', 'Indore', 'Jaipur', 'Kanpur', 'Lucknow', 'Nagpur']
 
 export default function PricePage() {
   const [form, setForm] = useState({ crop: 'Wheat', mandi: 'Delhi', location: 'Haryana', current_price: '', quantity: '', days: 7 })
@@ -35,7 +35,7 @@ export default function PricePage() {
     <div className="max-w-4xl mx-auto px-4 py-8">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-800">📈 Price Prediction</h1>
-        <p className="text-gray-500 text-sm mt-1">Forecast mandi prices and decide the best time to sell</p>
+        <p className="text-gray-500 text-sm mt-1">Historical-data forecast with an expected range for your selected mandi</p>
       </div>
 
       <div className="grid md:grid-cols-2 gap-6">
@@ -130,6 +130,11 @@ export default function PricePage() {
                   <p className="text-2xl font-bold text-amber-700">₹{result.expected_revenue?.toLocaleString()}</p>
                   <p className="text-xs text-gray-400">for {form.quantity} quintals</p>
                 </div>
+                <div className="mt-4 grid grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-sky-100 bg-sky-50 p-3"><p className="text-xs text-sky-600">Expected range</p><p className="mt-1 text-sm font-bold text-sky-800">₹{result.lower_price?.toLocaleString()} – ₹{result.upper_price?.toLocaleString()}</p><p className="text-xs text-sky-600">per quintal</p></div>
+                  <div className="rounded-xl border border-violet-100 bg-violet-50 p-3"><p className="text-xs text-violet-600">Model confidence</p><p className="mt-1 text-xl font-bold text-violet-800">{result.confidence}%</p><p className="text-xs text-violet-600">{result.forecast_days}-day horizon</p></div>
+                </div>
+                <p className="mt-4 text-xs leading-5 text-gray-400">Source: {result.data_source}. Forecasts are estimates—not a guarantee. Check local demand, crop quality, transport and storage costs before selling.</p>
               </div>
 
               <div className={`border-2 rounded-2xl p-5 ${recBg}`}>

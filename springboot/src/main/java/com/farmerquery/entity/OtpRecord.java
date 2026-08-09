@@ -22,6 +22,9 @@ public class OtpRecord {
 
     private boolean used = false;
 
+    @Column(nullable = false)
+    private int attemptsLeft = 5;
+
     public OtpRecord() {}
 
     public OtpRecord(String mobile, String otp, LocalDateTime expiresAt) {
@@ -43,4 +46,6 @@ public class OtpRecord {
     public void setExpiresAt(LocalDateTime expiresAt) { this.expiresAt = expiresAt; }
     public boolean isUsed() { return used; }
     public void setUsed(boolean used) { this.used = used; }
+    public int getAttemptsLeft() { return attemptsLeft; }
+    public void setAttemptsLeft(int attemptsLeft) { this.attemptsLeft = attemptsLeft; }
 }

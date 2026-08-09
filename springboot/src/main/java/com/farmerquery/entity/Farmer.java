@@ -25,6 +25,7 @@ public class Farmer {
     @Column(unique = true, nullable = false)
     private String mobile;
 
+    @Column(unique = true)
     private String email;
 
     @Column(nullable = false)

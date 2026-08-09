@@ -26,7 +26,7 @@ public class OtpController {
      */
     @PostMapping("/send")
     public ResponseEntity<Map<String, Object>> sendOtp(@Valid @RequestBody OtpRequest request) {
-        return ResponseEntity.ok(otpService.sendOtp(request.getMobile()));
+        return ResponseEntity.ok(otpService.sendOtp(request.getEmail()));
     }
 
     /**

@@ -145,11 +145,11 @@ def _build_prompt(query, context, response_language="English"):
         "Instructions:\n"
         f"{language_instruction}"
         "- Provide a clear, practical, and farmer-friendly answer\n"
-        "- If context is insufficient, explicitly mention what is missing and then expand using reliable general agricultural knowledge\n"
-        "- Do not force a fixed section format unless the user explicitly asks for it\n"
-        "- Expand the question intent briefly, then provide a deeper explanation\n"
-        "- Write a fuller response in 2-4 connected paragraphs (and use bullets only if truly needed)\n"
-        "- Include practical field-level advice such as timing, dosage ranges, and common mistakes where relevant\n\n"
+        "- Answer ONLY from the supplied PDF context. Never use outside knowledge, assumptions, or invented facts.\n"
+        "- If the context does not answer the question, say exactly: 'I could not find this information in the uploaded PDFs.'\n"
+        "- Keep advice faithful to the source; do not invent dosage, timing, crop stages, or safety instructions.\n"
+        "- Use short headings and bullets when they improve readability.\n"
+        "- Cite each factual statement using the matching [Source N] marker from the context.\n\n"
         "Now provide the final answer."
     )
 
@@ -312,22 +312,61 @@ def _retrieval_only_fallback_answer(docs, query=""):
     answer = " ".join(selected_sentences)
     return _clean_answer_text(answer)
 
+def _unique_pdf_pages(ranked_docs):
+    """Keep one best chunk for each PDF page so citations remain unambiguous."""
+    unique = []
+    seen = set()
+    for doc, chunk in ranked_docs:
+        metadata = getattr(doc, "metadata", {}) or {}
+        source = str(metadata.get("source", "Uploaded PDF")).replace("\\", "/").split("/")[-1]
+        key = (source, str(metadata.get("page", "")))
+        if key not in seen:
+            seen.add(key)
+            unique.append((doc, chunk))
+    return unique
+
+
+def _append_pdf_sources(answer, ranked_docs):
+    """Attach transparent PDF/page references to every delivered answer."""
+    sources = []
+    seen = set()
+    for doc, _ in ranked_docs:
+        metadata = getattr(doc, "metadata", {}) or {}
+        source = str(metadata.get("source", "Uploaded PDF")).replace("\\", "/").split("/")[-1]
+        page = metadata.get("page")
+        # Deduplicate by document/page before numbering. Numbering the key first
+        # would make repeated chunks from the same PDF page appear as new sources.
+        source_key = (source, str(page or ""))
+        if source_key not in seen:
+            seen.add(source_key)
+            sources.append(source_key)
+    if not sources:
+        return answer
+    formatted = [f"[Source {index}] {source}" + (f", page {page}" if page else "")
+                 for index, (source, page) in enumerate(sources, start=1)]
+    return f"{answer}\n\nSources from uploaded PDFs:\n" + "\n".join(f"• {source}" for source in formatted)
+
+
 def ask(query, response_language="English"):
     try:
         # Be permissive for farmer users: reject only clearly non-farmer queries.
         if _is_clearly_non_farmer_query(query) and not _is_farmer_domain_query(query):
             return INVALID_QUERY_RESPONSE
 
-        api_key = _get_openai_api_key()
-        if not api_key:
-            return (
-                "OpenAI API key is missing. Please set OPENAI_API_KEY in your .env file "
-                "(replace 'your_openai_api_key_here' with your real key) and restart the app."
-            )
-
+        # Retrieval is always performed first. This makes the PDF corpus the
+        # single source of truth, whether or not an optional LLM key is present.
         retriever = get_retriever()
         docs = _retrieve_documents(query, retriever)
-        context = _format_context(query, docs)
+        ranked_docs = _unique_pdf_pages(_rank_documents_for_query(query, docs))
+        if not ranked_docs:
+            return "I could not find this information in the uploaded PDFs."
+
+        api_key = _get_openai_api_key()
+        if not api_key:
+            # API-key-free mode: return only sentences extracted from the PDFs.
+            return _append_pdf_sources(_retrieval_only_fallback_answer([doc for doc, _ in ranked_docs], query=query), ranked_docs)
+
+        context = _format_context(query, [doc for doc, _ in ranked_docs])
         llm = ChatOpenAI(temperature=0)
         target_language = (response_language or "English").strip()
         intermediate_language = "English" if target_language.lower() == "kannada" else target_language
@@ -347,9 +386,9 @@ def ask(query, response_language="English"):
         retrieved_answer = _clean_answer_text(retrieved_answer)
 
         if target_language.lower() == "kannada":
-            return _force_kannada_farmer_friendly(llm, retrieved_answer)
+            retrieved_answer = _force_kannada_farmer_friendly(llm, retrieved_answer)
 
-        return retrieved_answer
+        return _append_pdf_sources(retrieved_answer, ranked_docs)
     except FileNotFoundError as exc:
         return str(exc)
     except Exception as exc:

@@ -17,18 +17,20 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.HexFormat;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import java.util.Optional;
 
+/** EmailJS-delivered one-time-password login. OTP records are stored as hashes. */
 @Service
 public class OtpService {
-
     private static final Logger log = LoggerFactory.getLogger(OtpService.class);
-    private static final int OTP_VALID_MINUTES = 5;
+    private static final int OTP_VALID_MINUTES = 10;
     private final SecureRandom random = new SecureRandom();
-
+    private final EmailJsService emailJsService;
     private final OtpRepository otpRepository;
     private final FarmerRepository farmerRepository;
     private final UserRepository userRepository;
@@ -36,12 +38,10 @@ public class OtpService {
     private final UserDetailsService userDetailsService;
     private final PasswordEncoder passwordEncoder;
 
-    public OtpService(OtpRepository otpRepository,
-                      FarmerRepository farmerRepository,
-                      UserRepository userRepository,
-                      JwtUtils jwtUtils,
-                      UserDetailsService userDetailsService,
+    public OtpService(EmailJsService emailJsService, OtpRepository otpRepository, FarmerRepository farmerRepository,
+                      UserRepository userRepository, JwtUtils jwtUtils, UserDetailsService userDetailsService,
                       PasswordEncoder passwordEncoder) {
+        this.emailJsService = emailJsService;
         this.otpRepository = otpRepository;
         this.farmerRepository = farmerRepository;
         this.userRepository = userRepository;
@@ -50,107 +50,82 @@ public class OtpService {
         this.passwordEncoder = passwordEncoder;
     }
 
-    /**
-     * Generate a 6-digit OTP and "send" it.
-     * In production, integrate an SMS gateway (Twilio, MSG91, etc.).
-     * For now, the OTP is returned in the response (dev mode).
-     */
     @Transactional
-    public Map<String, Object> sendOtp(String mobile) {
-        // Delete any existing OTPs for this mobile
-        otpRepository.deleteAllByMobile(mobile);
-
-        // Generate 6-digit OTP
-        String otp = String.format("%06d", random.nextInt(1_000_000));
-        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(OTP_VALID_MINUTES);
-
-        OtpRecord record = new OtpRecord(mobile, otp, expiresAt);
-        otpRepository.save(record);
-
-        // TODO: Integrate SMS gateway here
-        // smsService.send(mobile, "Your KisanAI OTP is: " + otp);
-
-        log.info("OTP for {} → {} (expires in {} min)", mobile, otp, OTP_VALID_MINUTES);
-
-        boolean isNewUser = !userRepository.existsByUsername(mobile);
-
-        return Map.of(
-            "message", "OTP sent successfully",
-            "otp", otp,           // ← Remove this in production!
-            "expiresIn", OTP_VALID_MINUTES + " minutes",
-            "isNewUser", isNewUser
-        );
+    public Map<String, Object> sendOtp(String email) {
+        String normalizedEmail = email.trim().toLowerCase();
+        String code = String.format("%06d", random.nextInt(1_000_000));
+        otpRepository.deleteAllByMobile(normalizedEmail);
+        otpRepository.save(new OtpRecord(normalizedEmail, hash(normalizedEmail, code), LocalDateTime.now().plusMinutes(OTP_VALID_MINUTES)));
+        emailJsService.sendVerificationCode(normalizedEmail, code, OTP_VALID_MINUTES);
+        return Map.of("message", "Verification code sent successfully", "isNewUser", !userRepository.existsByUsername(normalizedEmail));
     }
 
-    /**
-     * Verify OTP and return a JWT.
-     * If the farmer is new, auto-register them.
-     */
     @Transactional
     public AuthResponse verifyOtp(OtpVerifyRequest request) {
-        OtpRecord record = otpRepository
-                .findTopByMobileAndUsedFalseOrderByExpiresAtDesc(request.getMobile())
-                .orElseThrow(() -> new IllegalArgumentException("No OTP found for this mobile. Please request a new one."));
-
+        String email = request.getEmail().trim().toLowerCase();
+        OtpRecord record = otpRepository.findTopByMobileAndUsedFalseOrderByExpiresAtDesc(email)
+                .orElseThrow(() -> new IllegalArgumentException("No verification code found. Please request a new code."));
         if (record.isExpired()) {
-            throw new IllegalArgumentException("OTP has expired. Please request a new one.");
+            throw new IllegalArgumentException("Verification code has expired. Please request a new one.");
         }
-
-        if (!record.getOtp().equals(request.getOtp())) {
-            throw new IllegalArgumentException("Invalid OTP. Please try again.");
+        if (record.getAttemptsLeft() <= 0) {
+            throw new IllegalArgumentException("Too many incorrect attempts. Please request a new verification code.");
         }
-
-        // Mark OTP as used
+        if (!MessageDigest.isEqual(record.getOtp().getBytes(StandardCharsets.UTF_8), hash(email, request.getOtp()).getBytes(StandardCharsets.UTF_8))) {
+            record.setAttemptsLeft(record.getAttemptsLeft() - 1);
+            otpRepository.save(record);
+            throw new IllegalArgumentException("Invalid verification code. Please try again.");
+        }
         record.setUsed(true);
         otpRepository.save(record);
-
-        // Auto-register if new user
-        if (!userRepository.existsByUsername(request.getMobile())) {
-            return registerNewFarmer(request);
-        }
-
-        // Existing user — just return JWT
-        return loginExistingFarmer(request.getMobile());
+        // Existing password/mobile accounts may already have this email as their
+        // farmer profile identity. Reuse that user rather than creating a duplicate.
+        return userRepository.findByUsername(email)
+                .or(() -> userRepository.findByFarmerEmail(email))
+                .map(this::responseFor)
+                .orElseGet(() -> registerNewFarmer(request, email));
     }
 
-    private AuthResponse registerNewFarmer(OtpVerifyRequest request) {
+    private AuthResponse registerNewFarmer(OtpVerifyRequest request, String email) {
+        if (request.getName() == null || request.getName().isBlank()) {
+            throw new IllegalArgumentException("Name is required to create your account.");
+        }
+        if (request.getMobile() == null || !request.getMobile().matches("^[6-9]\\d{9}$")) {
+            throw new IllegalArgumentException("Enter a valid 10-digit mobile number.");
+        }
         Farmer farmer = new Farmer();
+        farmer.setName(request.getName().trim());
+        farmer.setVillage(request.getVillage() == null ? "" : request.getVillage());
         farmer.setMobile(request.getMobile());
-        farmer.setName(request.getName() != null ? request.getName() : "Farmer");
-        farmer.setVillage(request.getVillage() != null ? request.getVillage() : "");
-        farmer.setPreferredLanguage(request.getPreferredLanguage() != null
-                ? request.getPreferredLanguage() : "English");
+        farmer.setEmail(email);
+        farmer.setPreferredLanguage(request.getPreferredLanguage() == null ? "English" : request.getPreferredLanguage());
         farmer = farmerRepository.save(farmer);
-
         User user = new User();
-        user.setUsername(request.getMobile());
-        // OTP users don't have a password — set a random hash
-        user.setPassword(passwordEncoder.encode(new SecureRandom().nextLong() + "otp_user"));
+        user.setUsername(email);
+        user.setPassword(passwordEncoder.encode(new SecureRandom().nextLong() + "email_otp_user"));
         user.setRole(User.Role.FARMER);
         user.setFarmer(farmer);
         userRepository.save(user);
-
-        log.info("Auto-registered new farmer via OTP: {}", request.getMobile());
-
-        UserDetails userDetails = userDetailsService.loadUserByUsername(request.getMobile());
-        String token = jwtUtils.generateToken(userDetails);
-
-        return new AuthResponse(token, farmer.getId(), farmer.getName(),
-                farmer.getMobile(), farmer.getPreferredLanguage(), "FARMER");
+        log.info("Auto-registered new farmer after email verification: {}", email);
+        return responseFor(user, farmer);
     }
 
-    private AuthResponse loginExistingFarmer(String mobile) {
-        UserDetails userDetails = userDetailsService.loadUserByUsername(mobile);
-        String token = jwtUtils.generateToken(userDetails);
+    private AuthResponse loginExistingFarmer(String email) {
+        User user = userRepository.findByUsername(email).orElseThrow();
+        return responseFor(user, user.getFarmer());
+    }
 
-        User user = userRepository.findByUsername(mobile).orElseThrow();
-        Farmer farmer = user.getFarmer();
+    private AuthResponse responseFor(User user) {
+        return responseFor(user, user.getFarmer());
+    }
 
-        return new AuthResponse(token,
-                farmer != null ? farmer.getId() : null,
-                farmer != null ? farmer.getName() : mobile,
-                mobile,
-                farmer != null ? farmer.getPreferredLanguage() : "English",
-                user.getRole().name());
+    private AuthResponse responseFor(User user, Farmer farmer) {
+        UserDetails details = userDetailsService.loadUserByUsername(user.getUsername());
+        return new AuthResponse(jwtUtils.generateToken(details), farmer.getId(), farmer.getName(), farmer.getMobile(), farmer.getPreferredLanguage(), user.getRole().name());
+    }
+
+    private String hash(String email, String code) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((email + "::" + code).getBytes(StandardCharsets.UTF_8))); }
+        catch (Exception exception) { throw new IllegalStateException("Could not secure verification code", exception); }
     }
 }

@@ -36,7 +36,7 @@ public class PythonProxyService {
         this.farmerRepository = farmerRepository;
     }
 
-    public ChatResponse chat(ChatRequest request, String mobile) {
+    public ChatResponse chat(ChatRequest request, String accountIdentifier) {
         log.info("Forwarding chat to Python backend: {}", request.getPrompt());
 
         Map<String, Object> payload = new HashMap<>();
@@ -54,8 +54,8 @@ public class PythonProxyService {
 
         ChatResponse chatResponse = pythonResponse.getBody();
 
-        if (chatResponse != null && mobile != null) {
-            persistChatHistory(request, chatResponse, mobile);
+        if (chatResponse != null && accountIdentifier != null) {
+            persistChatHistory(request, chatResponse, accountIdentifier);
         }
 
         return chatResponse;
@@ -83,9 +83,9 @@ public class PythonProxyService {
         return response.getBody();
     }
 
-    private void persistChatHistory(ChatRequest request, ChatResponse response, String mobile) {
+    private void persistChatHistory(ChatRequest request, ChatResponse response, String accountIdentifier) {
         try {
-            Optional<com.farmerquery.entity.Farmer> farmerOpt = farmerRepository.findByMobile(mobile);
+            Optional<com.farmerquery.entity.Farmer> farmerOpt = farmerRepository.findByEmailOrMobile(accountIdentifier, accountIdentifier);
             farmerOpt.ifPresent(farmer -> {
                 ChatHistory history = new ChatHistory();
                 history.setFarmer(farmer);

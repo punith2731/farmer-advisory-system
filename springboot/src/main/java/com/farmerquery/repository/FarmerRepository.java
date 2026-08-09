@@ -8,5 +8,7 @@ import java.util.Optional;
 @Repository
 public interface FarmerRepository extends JpaRepository<Farmer, Long> {
     Optional<Farmer> findByMobile(String mobile);
+    Optional<Farmer> findByEmail(String email);
+    Optional<Farmer> findByEmailOrMobile(String email, String mobile);
     boolean existsByMobile(String mobile);
 }
