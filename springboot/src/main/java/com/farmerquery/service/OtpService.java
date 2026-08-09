@@ -64,8 +64,16 @@ public class OtpService {
         String email = request.getEmail().trim().toLowerCase();
         OtpRecord record = otpRepository.findTopByMobileAndUsedFalseOrderByExpiresAtDesc(email)
                 .orElseThrow(() -> new IllegalArgumentException("No verification code found. Please request a new code."));
-        if (record.isExpired() || !MessageDigest.isEqual(record.getOtp().getBytes(), hash(email, request.getOtp()).getBytes())) {
-            throw new IllegalArgumentException("Invalid or expired verification code. Please try again.");
+        if (record.isExpired()) {
+            throw new IllegalArgumentException("Verification code has expired. Please request a new one.");
+        }
+        if (record.getAttemptsLeft() <= 0) {
+            throw new IllegalArgumentException("Too many incorrect attempts. Please request a new verification code.");
+        }
+        if (!MessageDigest.isEqual(record.getOtp().getBytes(), hash(email, request.getOtp()).getBytes())) {
+            record.setAttemptsLeft(record.getAttemptsLeft() - 1);
+            otpRepository.save(record);
+            throw new IllegalArgumentException("Invalid verification code. Please try again.");
         }
         record.setUsed(true);
         otpRepository.save(record);
