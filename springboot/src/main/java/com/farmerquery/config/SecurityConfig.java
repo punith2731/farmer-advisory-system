@@ -59,8 +59,8 @@ public class SecurityConfig {
             )
             .headers(headers -> headers.frameOptions(fo -> fo.sameOrigin()))
             .authenticationProvider(authenticationProvider())
-            .addFilterBefore(apiRateLimitFilter, JwtAuthFilter.class)
-            .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(apiRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
+.addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
