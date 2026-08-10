@@ -1,5 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080'
-
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8080/api";
 export const saveToken   = (t) => localStorage.setItem('kisan_token', t)
 export const getToken    = ()  => localStorage.getItem('kisan_token')
 export const removeToken = ()  => localStorage.removeItem('kisan_token')
@@ -23,7 +22,7 @@ async function request(path, options = {}) {
 }
 
 export const otpAPI = {
-  send:   (email) => request('/auth/otp/send', { method: 'POST', body: JSON.stringify({ email }) }),
+  send:   (email) => request("/api/auth/otp/send", { method: 'POST', body: JSON.stringify({ email }) }),
   verify: (email, otp, name, village, mobile, preferredLanguage) =>
     request('/auth/otp/verify', { method: 'POST', body: JSON.stringify({ email, otp, name, village, mobile, preferredLanguage }) }),
 }
