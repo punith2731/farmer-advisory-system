@@ -1,4 +1,4 @@
-const API_BASE = '/api'
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080'
 
 export const saveToken   = (t) => localStorage.setItem('kisan_token', t)
 export const getToken    = ()  => localStorage.getItem('kisan_token')
