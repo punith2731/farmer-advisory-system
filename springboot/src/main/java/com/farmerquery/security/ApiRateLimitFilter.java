@@ -44,7 +44,7 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
         });
         int count = window.requests().get();
         if (count > rule.limit()) {
-            response.setStatus(HttpServletResponse.SC_TOO_MANY_REQUESTS);
+            response.setStatus(429);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.setHeader("Retry-After", String.valueOf(Math.max(1, (rule.window().toMillis() - (now - window.startedAt())) / 1000)));
             objectMapper.writeValue(response.getWriter(), Map.of("error", "Too many requests. Please wait and try again."));
